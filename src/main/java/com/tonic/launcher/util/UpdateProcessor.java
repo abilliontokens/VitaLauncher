@@ -20,7 +20,9 @@ public class UpdateProcessor
 {
     public static void process(SplashScreen splash, String tag) throws Exception
     {
-        if(tag.equals(Versioning.getVitaLiteVersion()) && Files.exists(LauncherMain.VITA_DIR.resolve("VitaLite.jar")))
+        if(tag.equals(Versioning.getVitaLiteVersion())
+                && Files.exists(LauncherMain.VITA_DIR.resolve("VitaLite.jar"))
+                && Files.exists(LauncherMain.VITA_DIR.resolve(installedExecutableName())))
         {
             splash.setProgress(100, 70, "VitaLite " + tag + " is installed");
             return;
@@ -105,27 +107,88 @@ public class UpdateProcessor
                 splash.setProgress(100, 65, "Extracting VitaLite...");
             }
 
-            // Extract VitaLite.jar from zip
-            try (ZipFile zipFile = new ZipFile(tempZip.toFile())) {
-                ZipEntry jarEntry = zipFile.getEntry("VitaLite.jar");
-                if (jarEntry == null) {
-                    jarEntry = zipFile.stream()
-                            .filter(e -> e.getName().endsWith("VitaLite.jar"))
-                            .findFirst()
-                            .orElseThrow(() -> new IOException("VitaLite.jar not found in zip"));
-                }
-
-                Path jarPath = LauncherMain.VITA_DIR.resolve("VitaLite.jar");
-                try (InputStream in = zipFile.getInputStream(jarEntry)) {
-                    Files.copy(in, jarPath, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
+            extractReleaseZip(tempZip, LauncherMain.VITA_DIR);
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Download was interrupted", e);
         } finally {
             Files.deleteIfExists(tempZip);
+        }
+    }
+
+    public static String installedExecutableName() {
+        String os = System.getProperty("os.name", "").toLowerCase();
+        return os.contains("win") ? "vitalite.exe" : "vitalite";
+    }
+
+    public static String platformZipEntryName() {
+        String os = System.getProperty("os.name", "").toLowerCase();
+        String arch = System.getProperty("os.arch", "").toLowerCase();
+        if (os.contains("win")) {
+            return "vitalite-windows-x64.exe";
+        }
+        if (os.contains("mac")) {
+            boolean arm64 = arch.contains("aarch64") || arch.contains("arm64");
+            return arm64 ? "vitalite-macos-arm64" : "vitalite-macos-x64";
+        }
+        return "vitalite-linux-x64";
+    }
+
+    public static void extractReleaseZip(Path zipPath, Path targetDir) throws IOException {
+        Files.createDirectories(targetDir);
+        String zipExeName = platformZipEntryName();
+        String installedExeName = installedExecutableName();
+
+        try (ZipFile zipFile = new ZipFile(zipPath.toFile())) {
+            ZipEntry jarEntry = zipFile.getEntry("VitaLite.jar");
+            if (jarEntry == null) {
+                jarEntry = zipFile.stream()
+                        .filter(e -> e.getName().endsWith("VitaLite.jar"))
+                        .findFirst()
+                        .orElseThrow(() -> new IOException("VitaLite.jar not found in zip"));
+            }
+            Path jarPath = targetDir.resolve("VitaLite.jar");
+            try (InputStream in = zipFile.getInputStream(jarEntry)) {
+                Files.copy(in, jarPath, StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            ZipEntry exeEntry = zipFile.getEntry(zipExeName);
+            if (exeEntry == null) {
+                exeEntry = zipFile.stream()
+                        .filter(e -> e.getName().endsWith("/" + zipExeName) || e.getName().equals(zipExeName))
+                        .findFirst()
+                        .orElseThrow(() -> new IOException(zipExeName + " not found in zip"));
+            }
+            Path exePath = targetDir.resolve(installedExeName);
+            try (InputStream in = zipFile.getInputStream(exeEntry)) {
+                Files.copy(in, exePath, StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            String os = System.getProperty("os.name", "").toLowerCase();
+            if (!os.contains("win")) {
+                exePath.toFile().setExecutable(true, false);
+            }
+            if (os.contains("mac")) {
+                try {
+                    new ProcessBuilder("/usr/bin/xattr", "-r", "-d", "com.apple.quarantine", exePath.toString())
+                            .start()
+                            .waitFor();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        try (var entries = Files.list(targetDir)) {
+            for (Path p : entries.toArray(Path[]::new)) {
+                if (!Files.isRegularFile(p)) {
+                    continue;
+                }
+                String name = p.getFileName().toString();
+                if (name.startsWith("vitalite") && !name.equals(installedExeName)) {
+                    Files.deleteIfExists(p);
+                }
+            }
         }
     }
 }

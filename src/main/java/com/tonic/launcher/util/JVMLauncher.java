@@ -20,40 +20,39 @@ public class JVMLauncher {
      * @param programArgs Arguments to pass to the main method
      * @param callback    Callback to run after launching the new process (can be null)
      */
-    public static void launchExternalJar(List<String> jvmArgs, List<String> programArgs, Runnable callback) throws IOException {
-
-        File jarFile = new File(LauncherMain.VITA_DIR  + File.separator + "VitaLite.jar");
+    public static List<String> buildLaunchCommand(java.nio.file.Path vitaDir, List<String> jvmArgs, List<String> programArgs, int port) throws IOException {
+        File jarFile = vitaDir.resolve("VitaLite.jar").toFile();
         if (!jarFile.exists()) {
             throw new IOException("VitaLite JAR file not found");
         }
 
-        String os = System.getProperty("os.name").toLowerCase();
-        String javaBin = LauncherMain.JDK_BIN_DIR + File.separator + "java";
-        if(os.contains("mac"))
-        {
-            javaBin = LauncherMain.JDK_BIN_DIR_MAC + File.separator + "java";
-        }
-        if (System.getProperty("os.name").toLowerCase().contains("win")) {
-            javaBin += ".exe";
+        File exeFile = vitaDir.resolve(UpdateProcessor.installedExecutableName()).toFile();
+        if (!exeFile.exists()) {
+            throw new IOException("VitaLite native executable not found: " + exeFile.getAbsolutePath());
         }
 
         List<String> command = new ArrayList<>();
-        command.add(javaBin);
-        if (jvmArgs != null && !jvmArgs.isEmpty()) {
-            command.addAll(jvmArgs);
+        command.add(exeFile.getAbsolutePath());
+        if (jvmArgs != null) {
+            for (String arg : jvmArgs) {
+                if (arg != null && !arg.isEmpty()) {
+                    command.add("-J" + arg);
+                }
+            }
         }
-        command.add("-jar");
-        command.add(jarFile.getAbsolutePath());
         command.add("-safeLaunch");
         if (programArgs != null && !programArgs.isEmpty()) {
             command.addAll(programArgs);
         }
-
-        ServerSocket serverSocket = new ServerSocket(0); // Random port
-        int port = serverSocket.getLocalPort();
         command.add("--launcherCom");
         command.add(String.valueOf(port));
+        return command;
+    }
 
+    public static void launchExternalJar(List<String> jvmArgs, List<String> programArgs, Runnable callback) throws IOException {
+        ServerSocket serverSocket = new ServerSocket(0); // Random port
+        int port = serverSocket.getLocalPort();
+        List<String> command = buildLaunchCommand(LauncherMain.VITA_DIR, jvmArgs, programArgs, port);
         ProcessBuilder processBuilder = new ProcessBuilder(command);
         processBuilder.redirectOutput(ProcessBuilder.Redirect.INHERIT); // VitaLite can print to console
         processBuilder.redirectError(ProcessBuilder.Redirect.INHERIT);  // VitaLite can print errors

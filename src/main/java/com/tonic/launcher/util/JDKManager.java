@@ -93,7 +93,7 @@ public class JDKManager {
             osType = "linux";
         }
 
-        String archType = arch.contains("64") ? "x64" : "x32";
+        String archType = (arch.contains("aarch64") || arch.contains("arm64")) ? "aarch64" : "x64";
 
         return String.format(
                 "https://api.adoptium.net/v3/binary/version/%s/%s/%s/jdk/hotspot/normal/eclipse",
